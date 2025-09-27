@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EchoCaptions - AI Subtitle Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chosen Palette: Calm Dusk -->
+    <!-- Application Structure Plan: The application is structured as a single-page, multi-step wizard. The user is guided through a linear workflow: 1. Upload, 2. Configure, 3. Edit. This task-oriented design was chosen for maximum simplicity and usability. It breaks down a potentially complex process into manageable, self-explanatory steps, ensuring the user is never overwhelmed and always knows what to do next. Each step occupies the full screen, focusing user attention on the current task. -->
+    <!-- Visualization & Content Choices: The primary 'visualization' is the synchronized presentation of the video with its corresponding subtitle text. Goal: Editing & Verification. Method: A side-by-side layout with a video player and a synchronized, scrollable list of editable text fields. Interaction: Users can directly play the video and see the subtitles in context, while simultaneously editing the raw text. The active subtitle segment is highlighted in the list, providing clear visual feedback. This direct manipulation interface is the industry standard and the most intuitive method for this task. It requires no learning curve. NO SVG/Mermaid is used. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        .transition-all {
+            transition: all 0.3s ease-in-out;
+        }
+        .screen {
+            display: none;
+        }
+        .screen.active {
+            display: flex;
+        }
+        .subtitle-item.highlighted {
+            background-color: #e0e7ff;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #4f46e5;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-7xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-indigo-600">EchoCaptions</h1>
+            <p class="text-gray-500 mt-2">AI-powered subtitles, made simple and elegant.</p>
+        </header>
+
+        <!-- Step 1: Upload Screen -->
+        <main id="upload-screen" class="screen active w-full flex-col items-center justify-center">
+            <div id="drop-zone" class="w-full max-w-2xl border-2 border-dashed border-gray-300 rounded-xl p-12 text-center cursor-pointer hover:border-indigo-500 transition-all bg-white shadow-sm">
+                <div class="flex flex-col items-center text-gray-500">
+                    <span class="text-6xl mb-4">🎬</span>
+                    <p class="text-xl font-medium">Drop your video here or click to upload</p>
+                    <p class="text-sm mt-1">Supports MP4, WebM, and other standard formats</p>
+                </div>
+            </div>
+            <input type="file" id="file-input" class="hidden" accept="video/*">
+        </main>
+
+        <!-- Step 2: Categorization Screen -->
+        <main id="categorization-screen" class="screen w-full flex-col lg:flex-row items-center justify-center gap-8">
+            <div class="w-full lg:w-1/3">
+                <video id="video-thumbnail" class="rounded-xl shadow-lg w-full" muted></video>
+                <p id="video-filename" class="text-center text-gray-600 mt-2 text-sm font-medium"></p>
+            </div>
+            <div class="w-full lg:w-1/2 p-8 bg-white rounded-xl shadow-sm">
+                <h2 class="text-2xl font-bold mb-4">Video Details</h2>
+                <div class="space-y-6">
+                    <div>
+                        <label for="video-category" class="block text-sm font-medium text-gray-700">What type of video is this?</label>
+                        <select id="video-category" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+                            <option value="general">General/Spoken Word (Podcast, Blog, etc.)</option>
+                            <option value="music">Music/Singing</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="spoken-language" class="block text-sm font-medium text-gray-700">What is the primary language spoken?</label>
+                        <select id="spoken-language" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+                            <option value="en">English</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                            <option value="de">German</option>
+                            <option value="ja">Japanese</option>
+                            <option value="hi">Hindi</option>
+                        </select>
+                    </div>
+                    <div id="song-name-container" class="hidden">
+                        <label for="song-name" class="block text-sm font-medium text-gray-700">What is the song's name?</label>
+                        <input type="text" id="song-name" placeholder="e.g., Bohemian Rhapsody" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                    </div>
+                    <div>
+                        <button id="generate-button" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all opacity-50 cursor-not-allowed" disabled>
+                            Generate Subtitles
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Loading State -->
+        <main id="loading-screen" class="screen w-full flex-col items-center justify-center text-center">
+            <div class="loader"></div>
+            <p id="loading-text" class="text-lg text-gray-600 font-medium mt-6">Preparing your video...</p>
+        </main>
+        
+        <!-- Downloading State -->
+        <main id="downloading-screen" class="screen w-full flex-col items-center justify-center text-center">
+            <div class="loader"></div>
+            <p class="text-lg text-gray-600 font-medium mt-6">Rendering your video...</p>
+            <div class="w-full max-w-md mt-4 bg-gray-200 rounded-full h-2.5">
+                <div id="download-progress-bar" class="bg-indigo-600 h-2.5 rounded-full" style="width: 0%"></div>
+            </div>
+            <p id="download-progress-text" class="text-sm text-gray-500 mt-2">0%</p>
+            <p class="text-xs text-gray-400 mt-4">Please keep this tab open. This may take a while for longer videos.</p>
+        </main>
+
+        <!-- Step 3: Editor Screen -->
+        <main id="editor-screen" class="screen w-full flex-col items-center justify-center">
+             <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Left Column: Video Player -->
+                <div>
+                    <div class="w-full p-4 bg-white rounded-xl shadow-sm">
+                        <div class="relative w-full aspect-video bg-black rounded-lg flex items-center justify-center">
+                           <canvas id="video-canvas" class="w-full h-full rounded-lg"></canvas>
+                           <!-- Video element is used as the data source for the canvas -->
+                           <video id="main-video-player" class="hidden"></video>
+                        </div>
+                        <!-- Custom Video Controls -->
+                        <div class="mt-4 space-y-2">
+                            <input type="range" id="seek-bar" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                            <div class="flex items-center justify-between text-sm">
+                                <button id="play-pause-btn" class="py-1 px-3 rounded-md bg-indigo-600 text-white font-semibold w-20">Play</button>
+                                <div id="time-display" class="font-mono text-gray-600">00:00 / 00:00</div>
+                            </div>
+                        </div>
+                    </div>
+                     <div class="w-full mt-4 p-4 bg-white rounded-xl shadow-sm flex items-center justify-between">
+                         <div>
+                            <label for="language-select" class="text-sm font-medium text-gray-700 mr-2">Language:</label>
+                            <select id="language-select" class="rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+                                <option value="en">English (Original)</option>
+                                <option value="es">Spanish</option>
+                                <option value="fr">French</option>
+                                <option value="de">German</option>
+                                <option value="ja">Japanese</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button id="export-button" class="py-2 px-5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all">
+                                Export (.srt)
+                            </button>
+                            <button id="download-video-btn" class="py-2 px-5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all">
+                                Download Video
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Subtitle Segments -->
+                <div class="w-full bg-white rounded-xl shadow-sm p-4">
+                    <div class="flex justify-between items-center border-b pb-2 mb-3">
+                        <h3 class="text-xl font-bold">Edit Subtitles</h3>
+                        <button id="add-subtitle-btn" class="py-1 px-3 text-sm font-medium text-white bg-indigo-500 hover:bg-indigo-600 rounded-md shadow-sm transition-all">+ Add</button>
+                    </div>
+                    <div id="subtitle-list" class="space-y-4 overflow-y-auto h-[calc(100vh-250px)] pr-2">
+                        <!-- Subtitle items will be injected here -->
+                    </div>
+                </div>
+            </div>
+        </main>
+
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        
+        const uploadScreen = document.getElementById('upload-screen');
+        const categorizationScreen = document.getElementById('categorization-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        const editorScreen = document.getElementById('editor-screen');
+        const downloadingScreen = document.getElementById('downloading-screen');
+        const screens = [uploadScreen, categorizationScreen, loadingScreen, editorScreen, downloadingScreen];
+
+        const videoThumbnail = document.getElementById('video-thumbnail');
+        const videoFilename = document.getElementById('video-filename');
+        const videoCategory = document.getElementById('video-category');
+        const songNameContainer = document.getElementById('song-name-container');
+        const songNameInput = document.getElementById('song-name');
+        const generateButton = document.getElementById('generate-button');
+        const spokenLanguageSelect = document.getElementById('spoken-language');
+        
+        const loadingText = document.getElementById('loading-text');
+        
+        const mainVideoPlayer = document.getElementById('main-video-player');
+        const videoCanvas = document.getElementById('video-canvas');
+        const canvasCtx = videoCanvas.getContext('2d');
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const seekBar = document.getElementById('seek-bar');
+        const timeDisplay = document.getElementById('time-display');
+
+        const subtitleList = document.getElementById('subtitle-list');
+        const languageSelect = document.getElementById('language-select');
+        const exportButton = document.getElementById('export-button');
+        const addSubtitleBtn = document.getElementById('add-subtitle-btn');
+        const downloadVideoBtn = document.getElementById('download-video-btn');
+        const downloadProgressBar = document.getElementById('download-progress-bar');
+        const downloadProgressText = document.getElementById('download-progress-text');
+
+        let videoFile = null;
+        let videoUrl = null;
+        let subtitles = [];
+        let originalSubtitles = [];
+        let animationFrameId;
+
+        function switchScreen(targetScreen) {
+            screens.forEach(screen => {
+                screen.classList.remove('active');
+            });
+            targetScreen.classList.add('active');
+        }
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-indigo-500', 'bg-indigo-50');
+        });
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+        });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileUpload(files[0]);
+            }
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileUpload(e.target.files[0]);
+            }
+        });
+
+        addSubtitleBtn.addEventListener('click', addNewSubtitle);
+        downloadVideoBtn.addEventListener('click', handleVideoDownload);
+
+        function handleFileUpload(file) {
+            if (!file.type.startsWith('video/')) {
+                alert('Please upload a valid video file.');
+                return;
+            }
+            videoFile = file;
+            videoUrl = URL.createObjectURL(videoFile);
+            videoThumbnail.src = videoUrl;
+            videoFilename.textContent = videoFile.name;
+            switchScreen(categorizationScreen);
+            generateButton.disabled = false;
+            generateButton.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+        
+        videoCategory.addEventListener('change', () => {
+            if(videoCategory.value === 'music') {
+                songNameContainer.classList.remove('hidden');
+            } else {
+                songNameContainer.classList.add('hidden');
+            }
+        });
+
+        generateButton.addEventListener('click', () => {
+            switchScreen(loadingScreen);
+            mockProcessSubtitles();
+        });
+
+        function mockProcessSubtitles() {
+            const isMusic = videoCategory.value === 'music';
+            const steps = isMusic 
+                ? ["Analyzing audio...", "Fetching lyrics...", "Syncing captions...", "Finalizing..."]
+                : ["Analyzing audio...", "Generating transcript...", "Finalizing..."];
+            
+            let currentStep = 0;
+            loadingText.textContent = steps[currentStep];
+
+            const interval = setInterval(() => {
+                currentStep++;
+                if(currentStep < steps.length) {
+                    loadingText.textContent = steps[currentStep];
+                } else {
+                    clearInterval(interval);
+                    generateMockSubtitles(isMusic);
+                    populateEditor();
+                    switchScreen(editorScreen);
+                }
+            }, 1500);
+        }
+
+        function generateMockSubtitles(isMusic) {
+            if (isMusic) {
+                subtitles = [
+                    { start: 2.5, end: 5.8, text: "Is this the real life?" },
+                    { start: 6.2, end: 9.0, text: "Is this just fantasy?" },
+                    { start: 9.5, end: 13.5, text: "Caught in a landslide, no escape from reality" },
+                    { start: 14.5, end: 16.0, text: "Open your eyes" },
+                    { start: 17.0, end: 20.0, text: "Look up to the skies and see" }
+                ];
+            } else {
+                subtitles = [
+                    { start: 1.0, end: 4.5, text: "Hello everyone, and welcome back to the channel." },
+                    { start: 5.0, end: 8.5, text: "Today, we're going to be talking about a very interesting topic." },
+                    { start: 9.0, end: 12.0, text: "It's something that a lot of you have asked for." },
+                    { start: 12.5, end: 15.0, text: "So let's dive right in." }
+                ];
+            }
+            originalSubtitles = JSON.parse(JSON.stringify(subtitles));
+        }
+
+        function addNewSubtitle() {
+            const lastSubtitle = subtitles.length > 0 ? subtitles[subtitles.length - 1] : null;
+            const newStartTime = lastSubtitle ? lastSubtitle.end + 0.1 : mainVideoPlayer.currentTime;
+            const newEndTime = newStartTime + 3.0;
+
+            const newSubtitle = {
+                start: parseFloat(newStartTime.toFixed(3)),
+                end: parseFloat(newEndTime.toFixed(3)),
+                text: "New subtitle text..."
+            };
+
+            subtitles.push(newSubtitle);
+            subtitles.sort((a, b) => a.start - b.start);
+            renderSubtitleList();
+
+            const lastItem = subtitleList.lastElementChild;
+            if (lastItem) {
+                lastItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                lastItem.querySelector('textarea').focus();
+            }
+        }
+
+        function populateEditor() {
+            mainVideoPlayer.src = videoUrl;
+
+            const originalLanguageOption = languageSelect.options[0];
+            const selectedSourceLanguage = spokenLanguageSelect.options[spokenLanguageSelect.selectedIndex];
+            originalLanguageOption.value = selectedSourceLanguage.value;
+            originalLanguageOption.textContent = `${selectedSourceLanguage.text} (Original)`;
+            languageSelect.value = selectedSourceLanguage.value;
+
+            renderSubtitleList();
+            setupVideoCanvas();
+        }
+
+        function renderSubtitleList() {
+            subtitleList.innerHTML = '';
+            subtitles.forEach((sub, index) => {
+                const div = document.createElement('div');
+                div.className = 'subtitle-item p-3 rounded-lg transition-all bg-gray-50 border border-gray-200';
+                div.dataset.index = index;
+                div.dataset.start = sub.start;
+
+                const timeContainer = document.createElement('div');
+                timeContainer.className = 'flex items-center gap-2 mb-2';
+
+                const startTimeInput = document.createElement('input');
+                startTimeInput.type = 'text';
+                startTimeInput.className = 'w-full text-xs text-gray-700 font-mono p-1 border border-gray-300 rounded-md text-center';
+                startTimeInput.value = formatTimeForInput(sub.start);
+
+                const timeSeparator = document.createElement('span');
+                timeSeparator.className = 'text-gray-500 font-mono';
+                timeSeparator.textContent = '→';
+
+                const endTimeInput = document.createElement('input');
+                endTimeInput.type = 'text';
+                endTimeInput.className = 'w-full text-xs text-gray-700 font-mono p-1 border border-gray-300 rounded-md text-center';
+                endTimeInput.value = formatTimeForInput(sub.end);
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.innerHTML = '🗑️';
+                deleteBtn.className = 'text-lg leading-none p-1 hover:bg-red-100 rounded-full transition-colors';
+                deleteBtn.title = 'Delete subtitle';
+
+                timeContainer.appendChild(startTimeInput);
+                timeContainer.appendChild(timeSeparator);
+                timeContainer.appendChild(endTimeInput);
+                timeContainer.appendChild(deleteBtn);
+
+                startTimeInput.addEventListener('change', (e) => {
+                    const newTime = parseTimeFromInput(e.target.value);
+                    if (!isNaN(newTime) && newTime >= 0) {
+                        subtitles[index].start = newTime;
+                        subtitles.sort((a, b) => a.start - b.start);
+                        renderSubtitleList();
+                    } else {
+                        e.target.value = formatTimeForInput(sub.start);
+                    }
+                });
+
+                endTimeInput.addEventListener('change', (e) => {
+                    const newTime = parseTimeFromInput(e.target.value);
+                    if (!isNaN(newTime) && newTime > subtitles[index].start) {
+                        subtitles[index].end = newTime;
+                    } else {
+                        e.target.value = formatTimeForInput(sub.end);
+                    }
+                });
+
+                deleteBtn.addEventListener('click', () => {
+                    subtitles.splice(index, 1);
+                    renderSubtitleList();
+                    if (mainVideoPlayer.paused) {
+                        drawFrame();
+                    }
+                });
+
+                const textInput = document.createElement('textarea');
+                textInput.className = 'w-full mt-1 p-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 text-sm bg-white';
+                textInput.value = sub.text;
+                textInput.rows = 2;
+
+                textInput.addEventListener('input', (e) => {
+                    subtitles[index].text = e.target.value;
+                    if (mainVideoPlayer.paused) {
+                        drawFrame();
+                    }
+                });
+
+                div.appendChild(timeContainer);
+                div.appendChild(textInput);
+                subtitleList.appendChild(div);
+            });
+        }
+        
+        function setupVideoCanvas() {
+            mainVideoPlayer.addEventListener('loadedmetadata', () => {
+                videoCanvas.width = mainVideoPlayer.videoWidth;
+                videoCanvas.height = mainVideoPlayer.videoHeight;
+                seekBar.max = mainVideoPlayer.duration;
+                updateTotalTime();
+                drawFrame(); 
+            });
+
+            playPauseBtn.addEventListener('click', () => {
+                if (mainVideoPlayer.paused) {
+                    mainVideoPlayer.play();
+                } else {
+                    mainVideoPlayer.pause();
+                }
+            });
+
+            mainVideoPlayer.addEventListener('pause', () => {
+                 playPauseBtn.textContent = 'Play';
+                 cancelAnimationFrame(animationFrameId);
+            });
+
+            mainVideoPlayer.addEventListener('play', () => {
+                 playPauseBtn.textContent = 'Pause';
+                 animationFrameId = requestAnimationFrame(drawLoop);
+            });
+
+            seekBar.addEventListener('input', () => {
+                mainVideoPlayer.currentTime = seekBar.value;
+                if(mainVideoPlayer.paused){
+                    drawFrame();
+                }
+            });
+
+            mainVideoPlayer.addEventListener('timeupdate', () => {
+                seekBar.value = mainVideoPlayer.currentTime;
+                updateCurrentTime();
+                highlightCurrentSubtitleInList();
+            });
+        }
+        
+        function drawFrame() {
+            canvasCtx.drawImage(mainVideoPlayer, 0, 0, videoCanvas.width, videoCanvas.height);
+            
+            const currentTime = mainVideoPlayer.currentTime;
+            let currentSubtitleText = null;
+
+            for (let i = 0; i < subtitles.length; i++) {
+                if (currentTime >= subtitles[i].start && currentTime <= subtitles[i].end) {
+                    currentSubtitleText = subtitles[i].text;
+                    break;
+                }
+            }
+
+            if(currentSubtitleText){
+                canvasCtx.textAlign = 'center';
+                canvasCtx.font = `bold ${videoCanvas.height * 0.05}px Inter, sans-serif`;
+                
+                const textMetrics = canvasCtx.measureText(currentSubtitleText);
+                const textHeight = textMetrics.actualBoundingBoxAscent + textMetrics.actualBoundingBoxDescent;
+                
+                const x = videoCanvas.width / 2;
+                const y = videoCanvas.height * 0.9;
+
+                canvasCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                canvasCtx.fillRect(x - textMetrics.width / 2 - 10, y - textHeight, textMetrics.width + 20, textHeight + 15);
+
+                canvasCtx.fillStyle = 'white';
+                canvasCtx.fillText(currentSubtitleText, x, y);
+            }
+        }
+
+        function drawLoop() {
+            if (!mainVideoPlayer.paused && !mainVideoPlayer.ended) {
+                drawFrame();
+                animationFrameId = requestAnimationFrame(drawLoop);
+            }
+        }
+
+        function highlightCurrentSubtitleInList() {
+            const currentTime = mainVideoPlayer.currentTime;
+            document.querySelectorAll('.subtitle-item').forEach(item => {
+                item.classList.remove('highlighted');
+            });
+
+            for (let i = 0; i < subtitles.length; i++) {
+                if (currentTime >= subtitles[i].start && currentTime <= subtitles[i].end) {
+                    const el = document.querySelector(`.subtitle-item[data-index='${i}']`);
+                    if (el) {
+                        el.classList.add('highlighted');
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    break;
+                }
+            }
+        }
+        
+        function updateCurrentTime(){
+            const currentMinutes = Math.floor(mainVideoPlayer.currentTime / 60).toString().padStart(2, '0');
+            const currentSeconds = Math.floor(mainVideoPlayer.currentTime % 60).toString().padStart(2, '0');
+            const totalTime = timeDisplay.textContent.split(' / ')[1];
+            timeDisplay.textContent = `${currentMinutes}:${currentSeconds} / ${totalTime}`;
+        }
+
+        function updateTotalTime(){
+            const totalMinutes = Math.floor(mainVideoPlayer.duration / 60).toString().padStart(2, '0');
+            const totalSeconds = Math.floor(mainVideoPlayer.duration % 60).toString().padStart(2, '0');
+            timeDisplay.textContent = `00:00 / ${totalMinutes}:${totalSeconds}`;
+        }
+
+        languageSelect.addEventListener('change', async () => {
+            const targetLang = languageSelect.value;
+            const originalLangValue = languageSelect.options[0].value;
+
+            if (targetLang === originalLangValue) {
+                subtitles = JSON.parse(JSON.stringify(originalSubtitles));
+                renderSubtitleList();
+                if(mainVideoPlayer.paused) drawFrame();
+                return;
+            }
+
+            loadingText.textContent = `Translating to ${languageSelect.options[languageSelect.selectedIndex].text}...`;
+            switchScreen(loadingScreen);
+            
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            
+            const translatedSubs = originalSubtitles.map(sub => ({
+                ...sub,
+                text: `${sub.text} [translated to ${targetLang}]`
+            }));
+            subtitles = translatedSubs;
+
+            renderSubtitleList();
+            if(mainVideoPlayer.paused) drawFrame();
+            switchScreen(editorScreen);
+        });
+
+        exportButton.addEventListener('click', () => {
+            const srtContent = subtitles.map((sub, index) => {
+                const start = formatSrtTime(sub.start);
+                const end = formatSrtTime(sub.end);
+                return `${index + 1}\n${start} --> ${end}\n${sub.text}\n`;
+            }).join('\n');
+
+            const blob = new Blob([srtContent], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            const filename = videoFile.name.replace(/\.[^/.]+$/, "");
+            a.download = `${filename}.srt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        function handleVideoDownload() {
+            if (typeof MediaRecorder === 'undefined') {
+                alert("Your browser doesn't support the MediaRecorder API, which is required for downloading the video.");
+                return;
+            }
+
+            const options = { mimeType: 'video/mp4' };
+            if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                alert("Your browser does not support recording in MP4 format. Please try a different browser like the latest versions of Chrome or Firefox on a desktop computer.");
+                return;
+            }
+
+            switchScreen(downloadingScreen);
+
+            mainVideoPlayer.pause();
+            mainVideoPlayer.currentTime = 0;
+            mainVideoPlayer.muted = true;
+
+            const chunks = [];
+            
+            const canvasStream = videoCanvas.captureStream(30);
+            const audioStream = mainVideoPlayer.captureStream();
+            
+            const audioTracks = audioStream.getAudioTracks();
+            const videoTracks = canvasStream.getVideoTracks();
+            
+            if (videoTracks.length === 0) {
+                alert("Could not capture video from the canvas.");
+                switchScreen(editorScreen);
+                return;
+            }
+            
+            const streamTracks = [...videoTracks];
+            if (audioTracks.length > 0) {
+                streamTracks.push(audioTracks[0]);
+            }
+            
+            const combinedStream = new MediaStream(streamTracks);
+            
+            let mediaRecorder;
+            try {
+                mediaRecorder = new MediaRecorder(combinedStream, options);
+            } catch(e) {
+                console.error("Error creating MediaRecorder:", e);
+                alert(`Could not create the video recorder for the MP4 format.`);
+                switchScreen(editorScreen);
+                return;
+            }
+
+            mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    chunks.push(event.data);
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(chunks, { type: 'video/mp4' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const filename = videoFile.name.replace(/\.[^/.]+$/, "");
+                a.download = `${filename}_with_subtitles.mp4`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                
+                switchScreen(editorScreen);
+                mainVideoPlayer.muted = false;
+                downloadProgressBar.style.width = '0%';
+                downloadProgressText.textContent = '0%';
+            };
+
+            mediaRecorder.onerror = (event) => {
+                console.error('MediaRecorder error:', event.error);
+                alert('An error occurred during video recording.');
+                clearInterval(progressInterval);
+                switchScreen(editorScreen);
+            };
+
+            const progressInterval = setInterval(() => {
+                const progress = (mainVideoPlayer.currentTime / mainVideoPlayer.duration) * 100;
+                downloadProgressBar.style.width = `${progress}%`;
+                downloadProgressText.textContent = `${Math.round(progress)}%`;
+            }, 250);
+
+            mainVideoPlayer.addEventListener('ended', () => {
+                if (mediaRecorder.state === 'recording') {
+                    mediaRecorder.stop();
+                }
+                clearInterval(progressInterval);
+                downloadProgressBar.style.width = '100%';
+                downloadProgressText.textContent = '100%';
+            }, { once: true });
+            
+            mediaRecorder.start();
+            mainVideoPlayer.play();
+        }
+
+        function formatTimeForInput(totalSeconds) {
+            const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+            const seconds = (totalSeconds % 60).toFixed(3).padStart(6, '0');
+            return `${minutes}:${seconds}`;
+        }
+
+        function parseTimeFromInput(timeString) {
+            const parts = timeString.split(':');
+            if (parts.length === 2) {
+                const minutes = parseFloat(parts[0]);
+                const seconds = parseFloat(parts[1]);
+                if (!isNaN(minutes) && !isNaN(seconds)) {
+                    return minutes * 60 + seconds;
+                }
+            }
+            return NaN;
+        }
+
+        function formatSrtTime(totalSeconds) {
+            const hours = Math.floor(totalSeconds / 3600).toString().padStart(2, '0');
+            const minutes = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, '0');
+            const seconds = Math.floor(totalSeconds % 60).toString().padStart(2, '0');
+            const milliseconds = Math.round((totalSeconds - Math.floor(totalSeconds)) * 1000).toString().padStart(3, '0');
+            return `${hours}:${minutes}:${seconds},${milliseconds}`;
+        }
+    </script>
+</body>
+</html>
+
+
+
